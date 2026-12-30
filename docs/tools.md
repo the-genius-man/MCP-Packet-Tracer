@@ -96,7 +96,7 @@ take the keyboard.
 
 | Tool | Window it drives | What it does |
 |------|------------------|--------------|
-| `pt_cli` | CLI tab (router/switch) | Type IOS commands one at a time, waiting for the prompt. Each comes back `ok`, `ERROR`, `unknown command` (IOS took it as a hostname; the DNS lookup is aborted), `waiting for an answer` or `timeout`. Presses Enter on `[confirm]` and `Destination filename [..]?`; `[yes/no]` and `Password:` are answered by the next command. A freshly deployed router is primed automatically. |
+| `pt_cli` | CLI tab (router/switch) | Type IOS commands one at a time, waiting for the prompt. Each comes back `ok`, `ERROR`, `unknown command` (IOS took it as a hostname; the DNS lookup is aborted), `waiting for an answer` or `timeout`. Presses Enter on `[confirm]` and `Destination filename [..]?`; `[yes/no]` and `Password:` are answered by the next command. A freshly deployed router is primed automatically. At a `Username:`/`Password:` prompt nothing is typed unless `login=True`. |
 | `pt_host_command` | Desktop › Command Prompt | `ping`, `ipconfig`, `tracert`, `arp -a`, `nslookup`, `telnet`/`ssh` (answers via `inputs`). |
 | `pt_terminal` | PC Desktop › Terminal | Find the router at the other end of the PC's console cable and type on its console, as from the PC's Terminal app. |
 | `pt_host_ip_config` | Desktop › IP Configuration | Static IP or DHCP (waits for the lease), mask (`24` or dotted), gateway (read back from `HostIpProcess`), DNS, IPv6 autoconfig or a static IPv6 (`ipv6_address="2001:db8::10/64"`, read back). |
@@ -116,7 +116,7 @@ take the keyboard.
 |------|--------------|
 | `pt_ui_mode` | `headless` (default: nothing opens) or `ui` (every tool above also opens the device window on the matching tab/app). Persists across restarts; `PT_MCP_UI_MODE` overrides it. |
 | `pt_ui_open` | Open a device window on a tab (`CLI`, `Desktop`, `Services`, `Config`…), Desktop app (`command_prompt`, `web_browser`, `email`…) or section (`DHCP`, `FastEthernet0`…). |
-| `pt_ui_capture` | Save a PNG of a device window (or the main window), even when it is covered. Returns the path. |
+| `pt_ui_capture` | Save a PNG of a device window (or the main window), even when it is covered. Returns the path. `output_dir` may be an absolute folder listed in `PT_MCP_CAPTURE_DIRS`; `figure_id`/`caption` record it in that folder's `manifest.json`. |
 | `pt_ui_close` | Close one device window, or all of them. |
 
 Each panel tool also takes `show=True/False` for a single call (it wins over the

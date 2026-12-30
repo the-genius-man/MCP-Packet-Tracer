@@ -22,7 +22,7 @@ from mcp.server.fastmcp import FastMCP
 
 from ...domain.rules.console_rules import split_commands
 from ...domain.rules.panel_rules import (
-    normalize_mask, parse_ipv6_interface, validate_host_ip_config,
+    normalize_mask, parse_ipv6_interface, validate_figure_fields, validate_host_ip_config,
 )
 from ...infrastructure.generator.host_js import (
     host_ip_config_js, port_state_js, read_device_panel_js,
@@ -34,6 +34,7 @@ from .desktop_service_tools import register_desktop_service_tools
 from .panel_support import (
     PanelSupport, console_tool_run, errors_text, screenshot_path, with_notes,
 )
+from ...shared.figure_manifest import figure_entry, update_manifest
 from ...shared.utils import reply_json
 
 __all__ = ["register_device_panel_tools", "screenshot_path"]
@@ -142,6 +143,7 @@ def register_device_panel_tools(
         show: bool | None = None,
         capture: bool = False,
         output_dir: str = "screenshots",
+        login: bool = False,
     ) -> str:
         """
         Types commands into a router/switch console (CLI tab) and returns each
@@ -163,6 +165,9 @@ def register_device_panel_tools(
         - show: True/False opens (or not) the device's window on the CLI tab.
           None = per pt_ui_mode.
         - capture: saves a PNG of the window when done (implies show).
+        - login: a console asking Username:/Password: gets nothing typed and
+          the call stops (a command typed there counts as a failed login).
+          To log in pass login=True with the username and password first.
 
         Each command comes back marked: ok, ERROR (% Invalid input...), UNKNOWN
         COMMAND (IOS took it as a hostname: the DNS lookup is aborted), WAITING
@@ -171,7 +176,8 @@ def register_device_panel_tools(
         """
         return console_tool_run(ps, device, split_commands(commands), timeout=timeout,
                                 auto_confirm=auto_confirm, show=show, capture=capture,
-                                output_dir=output_dir, prefer_host=False)
+                                output_dir=output_dir, prefer_host=False,
+                                guard_login=not login)
 
     @mcp.tool()
     def pt_host_command(
@@ -245,7 +251,8 @@ def register_device_panel_tools(
             return str(exc)
 
     @mcp.tool()
-    def pt_ui_capture(device: str = "", filename: str = "", output_dir: str = "screenshots") -> str:
+    def pt_ui_capture(device: str = "", filename: str = "", output_dir: str = "screenshots",
+                      figure_id: str = "", caption: str = "") -> str:
         """
         Saves a PNG of a device's window as it looks in PT (or of the main
         window if device is empty). Works even when the window is covered.
@@ -254,18 +261,37 @@ def register_device_panel_tools(
         Open the tab/app you want first with pt_ui_open (or show=True on the
         tool you ran). For the logical canvas without the interface there is
         pt_screenshot.
+
+        - output_dir: a folder name inside the MCP's working directory, or an
+          absolute folder the user allowed in PT_MCP_CAPTURE_DIRS (a book or
+          course repo's figures folder). Other absolute paths are refused.
+        - figure_id / caption: for a numbered figure ("7.21", "Figure 7.21.
+          RIP routes on BR1-RTR1."). Either one records the capture in the
+          folder's manifest.json; taking it again replaces its entry.
         """
         err = check_bridge()
         if err:
             return err
+        res = validate_figure_fields(figure_id, caption)
+        if not res.is_valid:
+            return errors_text(res)
         name = filename.strip() or f"{device or 'packet-tracer'}-{time.strftime('%Y%m%d-%H%M%S')}"
         try:
-            info = presenter.capture(device.strip(), screenshot_path(name, output_dir))
+            target = screenshot_path(name, output_dir)
+            info = presenter.capture(device.strip(), target)
         except (PresenterError, OSError, ValueError) as exc:
             return f"Could not capture: {exc}"
         info["summary"] = f"Capture saved to {info['path']} ({info['width']}x{info['height']})."
         if info.get("blank"):
             info["summary"] += " Note: it came out a single colour; retry with the window visible."
+        if figure_id.strip() or caption.strip():
+            entry = figure_entry(target.name, figure_id, caption, device, info)
+            try:
+                info["manifest"] = str(update_manifest(target.parent, entry))
+                info["summary"] += f" Recorded in {info['manifest']}."
+            except (OSError, ValueError) as exc:
+                info["manifest_error"] = str(exc)
+                info["summary"] += f" The capture was NOT recorded in the manifest: {exc}"
         return reply_json(info)
 
     # ------------------------------------------------------------------

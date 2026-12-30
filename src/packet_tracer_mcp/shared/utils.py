@@ -3,6 +3,7 @@
 from __future__ import annotations
 import ipaddress
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -122,6 +123,54 @@ def workdir_subdir(name: str, fallback: str) -> Path:
     harmless folder name inside it.
     """
     return resolve_within(Path.cwd(), safe_name_component(name, fallback=fallback))
+
+
+# Folders outside the working directory that captures may be written to, chosen
+# by the user in the server's environment (`os.pathsep`-separated absolute
+# paths: `;` on Windows, `:` elsewhere).
+CAPTURE_DIRS_ENV = "PT_MCP_CAPTURE_DIRS"
+
+
+def allowed_capture_dirs(environ: dict | None = None) -> list[Path]:
+    """The existing absolute folders named in `PT_MCP_CAPTURE_DIRS`, resolved."""
+    raw = (os.environ if environ is None else environ).get(CAPTURE_DIRS_ENV, "")
+    found: list[Path] = []
+    for part in raw.split(os.pathsep):
+        part = part.strip().strip('"').strip()
+        if not part:
+            continue
+        path = Path(part).expanduser()
+        if path.is_absolute() and path.is_dir():
+            found.append(path.resolve())
+    return found
+
+
+def capture_dir(output_dir: str, fallback: str = "screenshots") -> Path:
+    """Where a capture goes: a folder of the working directory, or a folder the user allowed.
+
+    A relative `output_dir` is one level under the working directory, as with
+    every other output (`workdir_subdir`). An absolute one is accepted only when
+    it is, or lies inside, a folder listed in `PT_MCP_CAPTURE_DIRS`: a book or
+    course repo keeps its figures in its own tree, and that is the user's
+    choice to make, not the model's. Any other absolute path raises ValueError
+    (it used to be flattened into an oddly named folder of the working
+    directory, which looked like success and was not what was asked).
+    """
+    raw = (output_dir or "").strip()
+    path = Path(raw).expanduser() if raw else None
+    if path is None or not path.is_absolute():
+        return workdir_subdir(raw, fallback=fallback)
+    candidate = path.resolve()
+    roots = allowed_capture_dirs()
+    for root in roots:
+        if candidate == root or candidate.is_relative_to(root):
+            return candidate
+    allowed = ", ".join(str(r) for r in roots) or "none"
+    raise ValueError(
+        f"{candidate} is outside the folders captures may be written to "
+        f"(allowed: {allowed}). Add it to {CAPTURE_DIRS_ENV} in the MCP server's "
+        "environment, or pass a folder name to save inside the MCP's working directory."
+    )
 
 
 def resolve_save_dir(directory: str) -> str:

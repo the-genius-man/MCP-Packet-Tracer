@@ -563,6 +563,7 @@ def register_desktop_service_tools(mcp: FastMCP, ps: PanelSupport) -> None:
         show: bool | None = None,
         capture: bool = False,
         output_dir: str = "screenshots",
+        login: bool = False,
     ) -> str:
         """
         Desktop > Terminal of a PC connected by a CONSOLE cable (RS 232) to a
@@ -570,7 +571,7 @@ def register_desktop_service_tools(mcp: FastMCP, ps: PanelSupport) -> None:
         Terminal. This is how labs configure a device "over the console".
 
         - device: the PC (or Laptop) that has the console cable.
-        - commands, timeout, auto_confirm: as in pt_cli.
+        - commands, timeout, auto_confirm, login: as in pt_cli.
         - show/capture: shows the PC's Terminal app (its 9600 8N1 settings
           window is accepted automatically).
         """
@@ -600,7 +601,8 @@ def register_desktop_service_tools(mcp: FastMCP, ps: PanelSupport) -> None:
             prefix += ("\n".join(notes) + "\n") if notes else ""
         out = console_tool_run(ps, peer, cmds, timeout=timeout,
                                auto_confirm=auto_confirm, show=False, capture=False,
-                               output_dir=output_dir, prefer_host=False)
+                               output_dir=output_dir, prefer_host=False,
+                               guard_login=not login)
         if capture:
             time.sleep(0.4)
             out += "\n" + "\n".join(ps.capture(device, "terminal", output_dir))

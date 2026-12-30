@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+Found on a live run against a hardened lab (console AAA login with `login block-for`) on
+PT 9.2.0.0470 on Windows, while capturing figures for a book.
+
+### Added
+
+- **Captures can go to folders the user allows.** `PT_MCP_CAPTURE_DIRS` (absolute folders,
+  `;`-separated on Windows, `:` elsewhere) names the folders outside the working directory that
+  `pt_ui_capture`, `capture=True` and `pt_screenshot` may write to: a book or course repo keeps
+  its figures in its own tree. An absolute `output_dir` that is not inside one of them is now
+  refused with a message naming the variable. Until now it was flattened into a folder of the
+  working directory (`D:\book\figures\_incoming` became
+  `~/PacketTracerMCP/D__book_figures__incoming`) and reported as saved.
+- **`pt_ui_capture(figure_id=..., caption=...)`** records the capture in the folder's
+  `manifest.json` (file, figure number, caption, window, size, date). Taking a figure again
+  replaces its entry; entries written by other tools are kept.
+- **`pt_cli` / `pt_terminal` `login=False`.** A console waiting at `Username:` or `Password:`
+  gets nothing typed: the call stops and says so, with the remaining commands untyped. A
+  command typed there counts as a failed login, and a few of them lock a console that has
+  `login block-for`. Covered: a console already at a login prompt before the first command, an
+  Enter that wakes a logged-out console, and a wrong password that brings `Username:` back.
+  `Password:` raised by a command of the list (`enable`) is answered by the next item as before.
+  To log in, pass `login=True` with the username and password as the first commands.
+
+### Fixed
+
+- **`exit` that logs the console out was reported as TIMEOUT** after waiting out the whole
+  per-command timeout (30 s by default): no prompt follows "Press RETURN to get started". It
+  now returns `ok` at once, also when an async log line was printed after the banner.
+
 ## 0.12.0
 
 PKA Builder: custom, graded Packet Tracer activities for CCNA instructors and students, built by Packet Tracer

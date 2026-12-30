@@ -1486,7 +1486,7 @@
   }
  },
  "pt_cli": {
-  "description": "Types commands into a router/switch console (CLI tab) and returns each\none's output. Same as typing in the IOS CLI: enable, configure\nterminal, interface..., show ip route, ping, copy run start...\n\nWithout taking the screen: it goes through PT's API, and what is typed\nshows up in the device's real CLI tab.\n\nParameters:\n- device: exact name (pt_query_topology).\n- commands: a list of commands, or a block of text with one per line.\n  Typed in order, waiting for the prompt between them.\n- timeout: maximum seconds per command, up to 300 (ping/traceroute take a while).\n  When it runs out the command is aborted with Ctrl+Shift+6.\n- auto_confirm: presses Enter on \"[confirm]\" and \"Destination filename [..]?\".\n  [yes/no] and Password: questions are NOT answered automatically: put\n  the answer as the next command (e.g. [\"reload\", \"no\", \"\"]).\n- show: True/False opens (or not) the device's window on the CLI tab.\n  None = per pt_ui_mode.\n- capture: saves a PNG of the window when done (implies show).\n\nEach command comes back marked: ok, ERROR (% Invalid input...), UNKNOWN\nCOMMAND (IOS took it as a hostname: the DNS lookup is aborted), WAITING\nFOR ANSWER or TIMEOUT. A freshly created router is primed automatically\n(answers 'no' to the initial dialog).",
+  "description": "Types commands into a router/switch console (CLI tab) and returns each\none's output. Same as typing in the IOS CLI: enable, configure\nterminal, interface..., show ip route, ping, copy run start...\n\nWithout taking the screen: it goes through PT's API, and what is typed\nshows up in the device's real CLI tab.\n\nParameters:\n- device: exact name (pt_query_topology).\n- commands: a list of commands, or a block of text with one per line.\n  Typed in order, waiting for the prompt between them.\n- timeout: maximum seconds per command, up to 300 (ping/traceroute take a while).\n  When it runs out the command is aborted with Ctrl+Shift+6.\n- auto_confirm: presses Enter on \"[confirm]\" and \"Destination filename [..]?\".\n  [yes/no] and Password: questions are NOT answered automatically: put\n  the answer as the next command (e.g. [\"reload\", \"no\", \"\"]).\n- show: True/False opens (or not) the device's window on the CLI tab.\n  None = per pt_ui_mode.\n- capture: saves a PNG of the window when done (implies show).\n- login: a console asking Username:/Password: gets nothing typed and\n  the call stops (a command typed there counts as a failed login).\n  To log in pass login=True with the username and password first.\n\nEach command comes back marked: ok, ERROR (% Invalid input...), UNKNOWN\nCOMMAND (IOS took it as a hostname: the DNS lookup is aborted), WAITING\nFOR ANSWER or TIMEOUT. A freshly created router is primed automatically\n(answers 'no' to the initial dialog).",
   "inputSchema": {
    "properties": {
     "auto_confirm": {
@@ -1516,6 +1516,11 @@
     "device": {
      "title": "Device",
      "type": "string"
+    },
+    "login": {
+     "default": false,
+     "title": "Login",
+     "type": "boolean"
     },
     "output_dir": {
      "default": "screenshots",
@@ -3619,7 +3624,7 @@
   }
  },
  "pt_terminal": {
-  "description": "Desktop > Terminal of a PC connected by a CONSOLE cable (RS 232) to a\nrouter/switch: types on that device's console, as from the PC's\nTerminal. This is how labs configure a device \"over the console\".\n\n- device: the PC (or Laptop) that has the console cable.\n- commands, timeout, auto_confirm: as in pt_cli.\n- show/capture: shows the PC's Terminal app (its 9600 8N1 settings\n  window is accepted automatically).",
+  "description": "Desktop > Terminal of a PC connected by a CONSOLE cable (RS 232) to a\nrouter/switch: types on that device's console, as from the PC's\nTerminal. This is how labs configure a device \"over the console\".\n\n- device: the PC (or Laptop) that has the console cable.\n- commands, timeout, auto_confirm, login: as in pt_cli.\n- show/capture: shows the PC's Terminal app (its 9600 8N1 settings\n  window is accepted automatically).",
   "inputSchema": {
    "properties": {
     "auto_confirm": {
@@ -3649,6 +3654,11 @@
     "device": {
      "title": "Device",
      "type": "string"
+    },
+    "login": {
+     "default": false,
+     "title": "Login",
+     "type": "boolean"
     },
     "output_dir": {
      "default": "screenshots",
@@ -3682,12 +3692,22 @@
   }
  },
  "pt_ui_capture": {
-  "description": "Saves a PNG of a device's window as it looks in PT (or of the main\nwindow if device is empty). Works even when the window is covered.\nReturns the file's PATH, not the image.\n\nOpen the tab/app you want first with pt_ui_open (or show=True on the\ntool you ran). For the logical canvas without the interface there is\npt_screenshot.",
+  "description": "Saves a PNG of a device's window as it looks in PT (or of the main\nwindow if device is empty). Works even when the window is covered.\nReturns the file's PATH, not the image.\n\nOpen the tab/app you want first with pt_ui_open (or show=True on the\ntool you ran). For the logical canvas without the interface there is\npt_screenshot.\n\n- output_dir: a folder name inside the MCP's working directory, or an\n  absolute folder the user allowed in PT_MCP_CAPTURE_DIRS (a book or\n  course repo's figures folder). Other absolute paths are refused.\n- figure_id / caption: for a numbered figure (\"7.21\", \"Figure 7.21.\n  RIP routes on BR1-RTR1.\"). Either one records the capture in the\n  folder's manifest.json; taking it again replaces its entry.",
   "inputSchema": {
    "properties": {
+    "caption": {
+     "default": "",
+     "title": "Caption",
+     "type": "string"
+    },
     "device": {
      "default": "",
      "title": "Device",
+     "type": "string"
+    },
+    "figure_id": {
+     "default": "",
+     "title": "Figure Id",
      "type": "string"
     },
     "filename": {

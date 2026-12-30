@@ -11,7 +11,7 @@ from ...domain.rules.console_rules import validate_console_commands
 from ...infrastructure.execution.console_session import format_run, run_commands
 from ...infrastructure.ui.presenter import Presenter, PresenterError
 from ...shared.ui_mode import UiModeStore
-from ...shared.utils import resolve_within, safe_name_component, workdir_subdir
+from ...shared.utils import capture_dir, resolve_within, safe_name_component
 from ...shared.utils import reply_json
 
 SendAndWait = Callable[[str, float], Optional[str]]
@@ -63,8 +63,12 @@ def errors_text(result) -> str:
 
 
 def screenshot_path(filename: str, output_dir: str = "screenshots") -> Path:
-    """Safe path for a capture (same scheme as pt_screenshot)."""
-    base = workdir_subdir(output_dir, fallback="screenshots")
+    """Safe path for a capture (same scheme as pt_screenshot).
+
+    The folder is one of the working directory's, or one the user allowed in
+    `PT_MCP_CAPTURE_DIRS`; the file name is always a single safe component.
+    """
+    base = capture_dir(output_dir, fallback="screenshots")
     base.mkdir(parents=True, exist_ok=True)
     return resolve_within(base, safe_name_component(filename, fallback="capture") + ".png")
 
@@ -132,7 +136,8 @@ def with_notes(payload: dict | str, notes: list[str]) -> str:
 
 def console_tool_run(ps: PanelSupport, device: str, cmds: list[str], *, timeout: float,
                      auto_confirm: bool, show: bool | None, capture: bool, output_dir: str,
-                     prefer_host: bool, gui_device: str = "", gui_app: str = "") -> str:
+                     prefer_host: bool, gui_device: str = "", gui_app: str = "",
+                     guard_login: bool = False) -> str:
     """What pt_cli / pt_host_command / pt_terminal have in common.
 
     `gui_device`/`gui_app` show a DIFFERENT window from the device being typed
@@ -158,7 +163,8 @@ def console_tool_run(ps: PanelSupport, device: str, cmds: list[str], *, timeout:
                 host = prefer_host
             tab, app = ("Desktop", "command_prompt") if host else ("CLI", "")
         notes, hwnd = ps.present(shown, tab=tab, app=app, scroll=True)
-    run = run_commands(ps.send, device, cmds, timeout=timeout, auto_confirm=auto_confirm)
+    run = run_commands(ps.send, device, cmds, timeout=timeout, auto_confirm=auto_confirm,
+                       guard_login=guard_login)
     if hwnd:
         try:
             ps.presenter.scroll_consoles(hwnd)

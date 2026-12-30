@@ -56,6 +56,7 @@ MORE = "more"
 CONFIRM = "confirm"
 QUESTION = "question"
 TRANSLATING = "translating"
+LOGOUT = "logout"
 WAIT = "wait"
 
 # Statuses of a finished command.
@@ -74,6 +75,15 @@ _CONFIRM_RE = re.compile(r"(\[confirm\]|\[[^\]\n]*\]\?)\s*$")
 _QUESTION_RE = re.compile(
     r"(\[yes/no\]:?|\[y/n\]:?|\(y/n\)\??|Password:|Username:|login:)\s*$", re.I
 )
+# A login prompt. Unlike `Password:` after `enable`, nobody types a command to
+# get one: it shows up when the console was logged out (exec-timeout, `exit`,
+# a failed login), so the next item of the list is rarely meant as its answer.
+_LOGIN_RE = re.compile(r"(Username:|login:)\s*$", re.I)
+# What a console may be sitting at BEFORE the first command of a call.
+_AUTH_START_RE = re.compile(r"(Password:|Username:|login:)\s*$", re.I)
+# The console after a logout (`exit`/`logout` at the exec prompt) or a reload.
+# No prompt follows it, so waiting for one only ends at the timeout.
+_BANNER_RE = re.compile(r"Press RETURN to get started[.!]?\s*$")
 # While asking, PT makes the question the prompt (getPrompt() returns
 # "Destination filename [startup-config]? "): such a prompt does not mean "the
 # prompt came back". The JS uses the same pattern (syntax common to Python and JS).
@@ -179,7 +189,22 @@ _PRIME_JS = (
 )
 
 
-def build_run_js(device: str, commands: list[str], start: int, cap: int = OUTPUT_CAP) -> str:
+# Login guard, first batch only and after priming (a RETURN at the banner is
+# what brings `Username:` up). If the console is at an authentication prompt
+# before anything of this call was typed, report it and type nothing: the
+# first command would be taken as the username or the password.
+_LOGIN_GUARD_JS = (
+    f"var __are=new RegExp({json.dumps(_AUTH_START_RE.pattern)},'i');"
+    "var go=String(cl.getOutput());var gp=String(cl.getPrompt()||'').replace(/\\s+$/,'');"
+    "var gc=__core(go).replace(/\\s+$/,'');"
+    "if(__are.test(gp)||__are.test(gc)){"
+    "reportResult(JSON.stringify({ok:false,error:'login_prompt',primed:primed,"
+    "prompt:gp||gc.slice(gc.lastIndexOf('\\n')+1)}));return;}"
+)
+
+
+def build_run_js(device: str, commands: list[str], start: int, cap: int = OUTPUT_CAP,
+                 guard_login: bool = False) -> str:
     """Type `commands[start:]` one by one while each finishes immediately.
 
     Stops at the first one left pending (asynchronous, --More--, a question...)
@@ -189,6 +214,9 @@ def build_run_js(device: str, commands: list[str], start: int, cap: int = OUTPUT
     batch (start == 0) it primes the console: answers `no` to a new router's
     initial dialog and presses Enter on "Press RETURN to get started", even
     when async log lines were printed after either (see `_PRIME_JS`).
+
+    `guard_login`: on the first batch, type nothing and report `login_prompt`
+    when the console is waiting for a username or a password.
     """
     dev = json.dumps(device)
     return (
@@ -200,7 +228,7 @@ def build_run_js(device: str, commands: list[str], start: int, cap: int = OUTPUT
         "var host=(typeof d.getCommandPrompt==='function');"
         "if(typeof d.isBooting==='function'&&d.isBooting()&&typeof d.skipBoot==='function'){d.skipBoot();}"
         "var primed=[];"
-        "if(start===0){" + _PRIME_JS + "}"
+        "if(start===0){" + _PRIME_JS + (_LOGIN_GUARD_JS if guard_login and start == 0 else "") + "}"
         "var res=[];"
         "for(var i=start;i<cmds.length;i++){"
         "var base=String(cl.getOutput()).length;"
@@ -270,12 +298,31 @@ def is_done(out: str, prompt: str) -> bool:
             and not PROMPT_QUESTION_RE.search(pt))
 
 
+def _core(text: str) -> str:
+    """`text` without its trailing blank and async log lines (the JS `__core`)."""
+    lines = (text or "").split("\n")
+    while lines:
+        last = lines[-1].strip()
+        if last and not _LOG_LINE_RE.match(last):
+            break
+        lines.pop()
+    return "\n".join(lines)
+
+
+def is_login_prompt(text: str) -> bool:
+    """True when the console is asking who is logging in (`Username:`, `login:`)."""
+    return bool(_LOGIN_RE.search((text or "").rstrip()))
+
+
 def classify_tail(out: str, prompt: str) -> str:
-    """What the console is waiting for: DONE, MORE, CONFIRM, QUESTION, TRANSLATING or WAIT."""
+    """What the console is waiting for: DONE, MORE, CONFIRM, QUESTION, TRANSLATING,
+    LOGOUT or WAIT."""
     if is_done(out, prompt):
         return DONE
     raw = (out or "").replace("\x08", "")
     tail = raw.rstrip()
+    if _BANNER_RE.search(_core(raw)):
+        return LOGOUT
     if _MORE_RE.search(tail):
         return MORE
     if _TRANSLATING_RE.search(raw[-400:]):
@@ -343,6 +390,11 @@ class ConsoleRun:
         return d
 
 
+_LOGIN_HINT = (
+    "Log in on purpose: call again with login=True and the username and "
+    "password as the first commands."
+)
+
 _ERRORS = {
     "device_not_found": "the device does not exist in the active topology",
     "no_console": "the device has no console (an unmanaged switch, a cable, a cloud?)",
@@ -387,6 +439,7 @@ def run_commands(
     *,
     timeout: float = 30.0,
     auto_confirm: bool = True,
+    guard_login: bool = False,
     poll_interval: float = 0.5,
     call_timeout: float = 15.0,
     clock: Callable[[], float] = time.monotonic,
@@ -400,11 +453,19 @@ def run_commands(
       (`[confirm]`, `Destination filename [startup-config]?`). `[yes/no]` and
       `Password:` questions are NOT answered automatically: the next command in
       the list is the answer.
+    - `guard_login`: never type a command at a login prompt the caller did not
+      ask to answer. The run stops, with the remaining commands untyped, when
+      the console is at `Username:`/`Password:` before the first command or
+      when a command brings `Username:` up (a logged-out console woken by
+      Enter, a wrong password). `Password:` raised by a command of the list
+      (`enable`) is still answered by the next item.
     """
     run = ConsoleRun(device=device, ok=True)
     i = 0
     while i < len(commands):
-        data = _parse(send_and_wait(build_run_js(device, commands, i), call_timeout))
+        data = _parse(send_and_wait(
+            build_run_js(device, commands, i, guard_login=guard_login), call_timeout
+        ))
         if data is None:
             # The JS may have run anyway (a lost or rejected reply looks the
             # same as no reply): say so, a blind retry types the commands again.
@@ -419,7 +480,15 @@ def run_commands(
         if not data.get("ok"):
             run.ok = False
             err = str(data.get("error", "unknown error"))
-            run.error = _ERRORS.get(err, err)
+            if err == "login_prompt":
+                run.primed.extend(data.get("primed") or [])
+                asked = str(data.get("prompt", "")).strip() or "a login prompt"
+                run.error = (
+                    f"the console is waiting at {asked!r}, so nothing was typed "
+                    f"(the first command would have been taken as the answer). {_LOGIN_HINT}"
+                )
+            else:
+                run.error = _ERRORS.get(err, err)
             return run
         run.host = data.get("host")
         run.primed.extend(data.get("primed") or [])
@@ -442,6 +511,19 @@ def run_commands(
                 )
                 run.results.append(result)
             i = idx + 1
+            last = run.results[-1]
+            if (guard_login and i < len(commands) and last.status == ST_QUESTION
+                    and is_login_prompt(last.prompt or last.output)):
+                left = ", ".join(repr(c) for c in commands[i:i + 3])
+                more = len(commands) - i - 3
+                run.ok = False
+                run.error = (
+                    f"{cmd!r} left the console at a login prompt, so the remaining "
+                    f"{len(commands) - i} command(s) were not typed ({left}"
+                    f"{f' and {more} more' if more > 0 else ''}): the next one would "
+                    f"have been taken as the username. {_LOGIN_HINT}"
+                )
+                return run
     return run
 
 
@@ -479,6 +561,14 @@ def _drive_pending(
                                note="IOS did not recognise the command and took it as a "
                                     "hostname; the DNS lookup was aborted")
             return _finish(command, cur, host)
+
+        if state == LOGOUT:
+            # `exit`/`logout` at the exec prompt (or a reload): the session is
+            # over and no prompt will follow. Not a timeout.
+            return _finish(command, cur, host, status=ST_TIMEOUT if timed_out else ST_OK,
+                           note=abort_note if timed_out else
+                           "the console logged out; press Enter (an empty command) "
+                           "to start a new session")
 
         if state == QUESTION or (state == CONFIRM and not (auto_confirm and confirms < 5)):
             return _finish(command, cur, host, status=ST_QUESTION,

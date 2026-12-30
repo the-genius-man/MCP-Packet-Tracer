@@ -167,3 +167,31 @@ def validate_host_ip_config(
             "Pass mode, ip/mask, gateway, dns or the ipv6_* fields.")
 
     return ValidationResult(errors=errors)
+
+
+MAX_FIGURE_ID_LEN = 40
+MAX_CAPTION_LEN = 500
+
+
+def validate_figure_fields(figure_id: str, caption: str) -> ValidationResult:
+    """A capture's figure number and caption, as written to manifest.json.
+
+    Both are one line of text: the manifest is read by people and by scripts
+    that build the figure list of a book, and a line break inside a caption
+    would split it there.
+    """
+    errors: list[PlanError] = []
+    for name, value, limit in (("figure_id", figure_id, MAX_FIGURE_ID_LEN),
+                               ("caption", caption, MAX_CAPTION_LEN)):
+        if has_control_chars(value) or "\t" in (value or ""):
+            errors.append(PlanError(
+                code=ErrorCode.PANEL_INVALID_CHARS,
+                message=f"'{name}' contains a line break or a tab.",
+                suggestion="Write it as one line.",
+            ))
+        elif len(value or "") > limit:
+            errors.append(PlanError(
+                code=ErrorCode.PANEL_INVALID_VALUE,
+                message=f"'{name}' is {len(value)} characters long (maximum {limit}).",
+            ))
+    return ValidationResult(errors=errors)
